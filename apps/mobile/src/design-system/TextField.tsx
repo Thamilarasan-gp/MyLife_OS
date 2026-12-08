@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { THEME_TOKENS } from '@mylife/shared';
 
 export interface TextFieldProps extends TextInputProps {
@@ -7,6 +8,7 @@ export interface TextFieldProps extends TextInputProps {
   error?: string;
   helperText?: string;
   isPassword?: boolean;
+  leftIcon?: keyof typeof Ionicons.glyphMap;
 }
 
 export function TextField({
@@ -14,28 +16,59 @@ export function TextField({
   error,
   helperText,
   isPassword = false,
+  leftIcon,
   style,
+  onFocus,
+  onBlur,
   ...rest
 }: TextFieldProps) {
   const [hidden, setHidden] = useState(isPassword);
+  const [focused, setFocused] = useState(false);
 
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
-      <View style={[styles.inputRow, Boolean(error) && styles.inputError]}>
+      <View
+        style={[
+          styles.inputRow,
+          focused && styles.inputFocused,
+          Boolean(error) && styles.inputError,
+        ]}
+      >
+        {leftIcon ? (
+          <Ionicons
+            name={leftIcon}
+            size={18}
+            color={focused ? THEME_TOKENS.colors.primary : THEME_TOKENS.colors.inkMuted}
+            style={styles.leftIcon}
+          />
+        ) : null}
         <TextInput
           placeholderTextColor={THEME_TOKENS.colors.inkMuted}
           secureTextEntry={hidden}
           style={[styles.input, style]}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           {...rest}
         />
         {isPassword ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={hidden ? 'Show password' : 'Hide password'}
             onPress={() => setHidden((prev) => !prev)}
             style={styles.toggleBtn}
           >
-            <Text style={styles.toggleText}>{hidden ? 'Show' : 'Hide'}</Text>
+            <Ionicons
+              name={hidden ? 'eye-outline' : 'eye-off-outline'}
+              size={19}
+              color={THEME_TOKENS.colors.inkMuted}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -53,44 +86,50 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   label: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: THEME_TOKENS.colors.inkPrimary,
+    letterSpacing: 0.1,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME_TOKENS.colors.surface,
+    backgroundColor: THEME_TOKENS.colors.canvas,
     borderWidth: 1,
     borderColor: THEME_TOKENS.colors.border,
-    borderRadius: THEME_TOKENS.radii.md,
-    minHeight: 48,
-    paddingHorizontal: THEME_TOKENS.spacing.md,
+    borderRadius: 13,
+    minHeight: 50,
+    paddingHorizontal: 13,
+  },
+  inputFocused: {
+    backgroundColor: THEME_TOKENS.colors.surface,
+    borderColor: THEME_TOKENS.colors.primary,
+    borderWidth: 1.5,
   },
   inputError: {
     borderColor: THEME_TOKENS.colors.danger,
   },
+  leftIcon: {
+    marginRight: 10,
+  },
   input: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
+    fontWeight: '500',
     color: THEME_TOKENS.colors.inkPrimary,
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   toggleBtn: {
     paddingLeft: 8,
     paddingVertical: 6,
   },
-  toggleText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: THEME_TOKENS.colors.primaryText,
-  },
   errorText: {
     fontSize: 12,
+    fontWeight: '500',
     color: THEME_TOKENS.colors.danger,
   },
   helperText: {
     fontSize: 12,
-    color: THEME_TOKENS.colors.inkSecondary,
+    color: THEME_TOKENS.colors.inkMuted,
   },
 });

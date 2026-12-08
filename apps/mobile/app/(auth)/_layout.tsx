@@ -9,6 +9,7 @@ export default function AuthLayout() {
         headerStyle: { backgroundColor: THEME_TOKENS.colors.canvas },
         headerShadowVisible: false,
         headerTintColor: THEME_TOKENS.colors.inkPrimary,
+        headerTitleStyle: { fontWeight: '700', fontSize: 16 },
         contentStyle: { backgroundColor: THEME_TOKENS.colors.canvas },
       }}
     >
@@ -16,7 +17,7 @@ export default function AuthLayout() {
       <Stack.Screen name="sign-in" options={{ title: 'Log In' }} />
       <Stack.Screen name="sign-up" options={{ title: 'Create Account' }} />
       <Stack.Screen name="forgot-password" options={{ title: 'Reset Password' }} />
-      <Stack.Screen name="verify-otp" options={{ title: 'Verify Code' }} />
+      <Stack.Screen name="verify-otp" options={{ title: 'Verification' }} />
     </Stack>
   );
 }
