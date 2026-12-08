@@ -7,7 +7,6 @@ export async function connectMongo(uri: string, autoIndex = false): Promise<type
     return mongoose;
   }
   mongoose.set('strictQuery', true);
-  mongoose.set('sanitizeFilter', true);
 
   await mongoose.connect(uri, {
     autoIndex,

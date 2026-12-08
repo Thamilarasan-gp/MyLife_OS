@@ -1,5 +1,11 @@
 import type { PipelineStage, Query, Schema } from 'mongoose';
 
+declare module 'mongoose' {
+  interface QueryOptions {
+    bypassTenantCheck?: boolean;
+  }
+}
+
 export class TenantIsolationError extends Error {
   constructor(message: string) {
     super(message);

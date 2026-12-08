@@ -5,10 +5,16 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { loadEnv, type AppEnv } from './config/env.js';
+import {
+  createGoogleIdTokenVerifier,
+  verifyAccessJwt,
+  type GoogleIdTokenVerifier,
+} from './core/authCrypto.js';
 import { AppError } from './core/errors.js';
 import { createRedisClient, pingRedis, type RedisLike } from './core/redis.js';
 import { LocalFsStorageProvider, type StorageProvider } from './core/storage.js';
 import { pingMongo } from './db/connect.js';
+import { registerAuthRoutes, type OtpDeliveryFn } from './modules/auth.routes.js';
 import { registerStorageRoutes } from './modules/storage.routes.js';
 
 export interface BuildAppOptions {
@@ -16,6 +22,8 @@ export interface BuildAppOptions {
   redis?: RedisLike;
   storage?: StorageProvider;
   verifyAccessToken?: (token: string) => Promise<{ userId: string }>;
+  verifyGoogleToken?: GoogleIdTokenVerifier;
+  deliverOtp?: OtpDeliveryFn;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -142,20 +150,28 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   });
 
+  const verifyAccessToken =
+    options.verifyAccessToken ?? ((token: string) => verifyAccessJwt(token, env.JWT_ACCESS_SECRET));
+  const verifyGoogleToken = options.verifyGoogleToken ?? createGoogleIdTokenVerifier(env);
+  const deliverOtp: OtpDeliveryFn =
+    options.deliverOtp ??
+    (async ({ email, purpose }) => {
+      // Never log raw OTP codes; in dev/test integrate local mailer or test spy
+      app.log.info({ email, purpose }, 'OTP challenge dispatched');
+    });
+
   const requireAuth = async (req: FastifyRequest): Promise<string> => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       throw new AppError(401, 'UNAUTHORIZED', 'Missing Bearer token');
     }
     const token = authHeader.slice('Bearer '.length).trim();
-    if (!options.verifyAccessToken) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Token verifier not configured');
-    }
-    const { userId } = await options.verifyAccessToken(token);
+    const { userId } = await verifyAccessToken(token);
     req.authUserId = userId;
     return userId;
   };
 
+  registerAuthRoutes(app, { env, requireAuth, verifyGoogleToken, deliverOtp });
   registerStorageRoutes(app, { env, storage, requireAuth });
 
   if (ownsRedis) {
