@@ -15,6 +15,7 @@ import { createRedisClient, pingRedis, type RedisLike } from './core/redis.js';
 import { LocalFsStorageProvider, type StorageProvider } from './core/storage.js';
 import { pingMongo } from './db/connect.js';
 import { registerAuthRoutes, type OtpDeliveryFn } from './modules/auth.routes.js';
+import { registerOnboardingRoutes } from './modules/onboarding.routes.js';
 import { registerStorageRoutes } from './modules/storage.routes.js';
 
 export interface BuildAppOptions {
@@ -172,6 +173,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
 
   registerAuthRoutes(app, { env, requireAuth, verifyGoogleToken, deliverOtp });
+  registerOnboardingRoutes(app, { env, requireAuth });
   registerStorageRoutes(app, { env, storage, requireAuth });
 
   if (ownsRedis) {
