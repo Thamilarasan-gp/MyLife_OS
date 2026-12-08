@@ -13,7 +13,7 @@ import {
 } from '@mylife/shared';
 import type { AppEnv } from '../config/env.js';
 import { AppError } from '../core/errors.js';
-import { signStorageToken } from '../core/storage.js';
+import { type StorageProvider } from '../core/storage.js';
 import { computeNextScheduledUtc } from '../core/timezone.js';
 import { assertParentOwned, ParentOwnershipError } from '../db/ownership.js';
 import { AuditLogModel } from '../models/auditLog.model.js';
@@ -29,6 +29,7 @@ export function registerOnboardingRoutes(
   app: FastifyInstance,
   deps: {
     env: AppEnv;
+    storage: StorageProvider;
     requireAuth: (req: FastifyRequest) => Promise<string>;
   },
 ): void {
@@ -53,12 +54,12 @@ export function registerOnboardingRoutes(
         deletedAt: null,
       });
       if (avatarObj) {
-        const token = signStorageToken(
-          { objectId: avatarObj._id.toString(), userId, op: 'download' },
-          deps.env.JWT_ACCESS_SECRET,
-          300,
-        );
-        avatarDownloadUrl = `/api/v1/storage/download?token=${encodeURIComponent(token)}`;
+        const signed = await deps.storage.getSignedDownloadUrl(avatarObj, {
+          width: 256,
+          height: 256,
+          crop: 'fill',
+        });
+        avatarDownloadUrl = signed.downloadUrl;
       }
     }
 

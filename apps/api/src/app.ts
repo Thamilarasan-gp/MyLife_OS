@@ -11,6 +11,7 @@ import {
   type GoogleIdTokenVerifier,
 } from './core/authCrypto.js';
 import { AppError } from './core/errors.js';
+import { CloudinaryStorageProvider } from './core/cloudinaryStorage.js';
 import { createRedisClient, pingRedis, type RedisLike } from './core/redis.js';
 import { LocalFsStorageProvider, type StorageProvider } from './core/storage.js';
 import { pingMongo } from './db/connect.js';
@@ -29,9 +30,20 @@ export interface BuildAppOptions {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const env = options.env ?? loadEnv();
-  const storage = options.storage ?? new LocalFsStorageProvider(env.LOCAL_STORAGE_DIR);
   const redis = options.redis ?? createRedisClient(env.REDIS_URL);
   const ownsRedis = !options.redis;
+  const storage =
+    options.storage ??
+    (env.STORAGE_BACKEND === 'cloudinary'
+      ? new CloudinaryStorageProvider({
+          cloudName: env.CLOUDINARY_CLOUD_NAME!,
+          apiKey: env.CLOUDINARY_API_KEY!,
+          apiSecret: env.CLOUDINARY_API_SECRET!,
+          monthlyCreditLimit: env.CLOUDINARY_MONTHLY_CREDIT_LIMIT,
+          warnThresholdPct: env.CLOUDINARY_WARN_THRESHOLD_PCT,
+          redis,
+        })
+      : new LocalFsStorageProvider(env.LOCAL_STORAGE_DIR, env.JWT_ACCESS_SECRET));
 
   const app = Fastify({
     genReqId: () => `req_${crypto.randomUUID().replace(/-/g, '')}`,
@@ -173,7 +185,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
 
   registerAuthRoutes(app, { env, requireAuth, verifyGoogleToken, deliverOtp });
-  registerOnboardingRoutes(app, { env, requireAuth });
+  registerOnboardingRoutes(app, { env, storage, requireAuth });
   registerStorageRoutes(app, { env, storage, requireAuth });
 
   if (ownsRedis) {

@@ -57,7 +57,7 @@ describe('Onboarding & UserPreferences API (F0.6)', () => {
     app = await buildApp({
       env,
       redis: mockRedis,
-      storage: new LocalFsStorageProvider(tmpStorage),
+      storage: new LocalFsStorageProvider(tmpStorage, env.JWT_ACCESS_SECRET),
     });
   }, 120_000);
 

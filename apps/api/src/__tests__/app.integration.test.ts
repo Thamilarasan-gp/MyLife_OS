@@ -66,7 +66,7 @@ describe('Fastify API foundation & LocalFsStorageProvider (F0.4)', () => {
 
     tmpStorage = await fs.mkdtemp(path.join(os.tmpdir(), 'mylife-storage-'));
     const env = makeTestEnv(tmpStorage);
-    const storage = new LocalFsStorageProvider(tmpStorage);
+    const storage = new LocalFsStorageProvider(tmpStorage, env.JWT_ACCESS_SECRET);
 
     const userA = await UserModel.create({ email: 'a@test.local', fullName: 'User A' });
     const userB = await UserModel.create({ email: 'b@test.local', fullName: 'User B' });

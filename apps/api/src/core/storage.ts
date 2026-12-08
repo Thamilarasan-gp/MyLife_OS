@@ -1,23 +1,64 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { StoredObjectCategory } from '../models/storedObject.model.js';
+import type {
+  IStoredObject,
+  MediaDeliveryType,
+  MediaResourceType,
+  StoredObjectCategory,
+} from '../models/storedObject.model.js';
 import { AppError } from './errors.js';
 
 export const ALLOWED_UPLOAD_MIME_TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
+  'image/webp': 'webp',
+  'video/mp4': 'mp4',
   'application/pdf': 'pdf',
   'audio/m4a': 'm4a',
 } as const;
 
 export type AllowedMimeType = keyof typeof ALLOWED_UPLOAD_MIME_TYPES;
 
+export function getResourceTypeForMime(mime: AllowedMimeType): MediaResourceType {
+  if (mime.startsWith('image/')) return 'IMAGE';
+  if (mime.startsWith('video/')) return 'VIDEO';
+  return 'RAW';
+}
+
+export function getDeliveryTypeForCategory(category: StoredObjectCategory): MediaDeliveryType {
+  if (category === 'DOCUMENT_SCAN' || category === 'DATA_EXPORT') {
+    return 'PRIVATE';
+  }
+  return 'AUTHENTICATED';
+}
+
 export interface SignedStorageTokenPayload {
   objectId: string;
   userId: string;
   op: 'upload' | 'download';
   exp: number;
+}
+
+export interface SignedUploadInitResult {
+  mode: 'local_put' | 'cloudinary_direct';
+  uploadUrl: string;
+  expiresInSeconds: number;
+  fields?: Record<string, string | number>;
+}
+
+export interface ImageTransformOptions {
+  width?: number;
+  height?: number;
+  crop?: 'fill' | 'limit';
+}
+
+export interface StorageUsageReport {
+  backend: 'LOCAL_FS' | 'CLOUDINARY';
+  creditsUsed: number;
+  creditLimit: number;
+  usagePct: number;
+  warningTriggered: boolean;
 }
 
 /**
@@ -41,6 +82,13 @@ export function detectMimeFromBytes(buf: Buffer): AllowedMimeType | null {
     return 'image/png';
   }
   if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (
     buf.length >= 5 &&
     buf[0] === 0x25 &&
     buf[1] === 0x50 &&
@@ -51,37 +99,66 @@ export function detectMimeFromBytes(buf: Buffer): AllowedMimeType | null {
     return 'application/pdf';
   }
   if (
-    buf.length >= 8 &&
+    buf.length >= 12 &&
     buf[4] === 0x66 &&
     buf[5] === 0x74 &&
     buf[6] === 0x79 &&
     buf[7] === 0x70
   ) {
-    return 'audio/m4a';
+    const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand.startsWith('M4A')) return 'audio/m4a';
+    return 'video/mp4';
   }
   return null;
 }
 
 export interface StorageProvider {
-  readonly backendName: 'LOCAL_FS';
+  readonly backendName: 'LOCAL_FS' | 'CLOUDINARY';
   generateServerKey(userId: string, category: StoredObjectCategory, mime: AllowedMimeType): string;
-  writeObject(objectKey: string, data: Buffer): Promise<{ sha256: string; sizeBytes: number }>;
-  readObject(objectKey: string): Promise<Buffer>;
-  deleteObject(objectKey: string): Promise<void>;
+  initSignedUpload(params: {
+    objectId: string;
+    objectKey: string;
+    userId: string;
+    category: StoredObjectCategory;
+    mimeType: AllowedMimeType;
+    sizeBytes: number;
+  }): Promise<SignedUploadInitResult>;
+  verifyConfirmSignature?(params: {
+    publicId: string;
+    version: number;
+    signature: string;
+  }): boolean;
+  getSignedDownloadUrl(
+    obj: Pick<
+      IStoredObject,
+      '_id' | 'userId' | 'objectKey' | 'cloudinaryPublicId' | 'resourceType' | 'deliveryType' | 'format'
+    >,
+    transform?: ImageTransformOptions,
+  ): Promise<{ downloadUrl: string; expiresInSeconds: number }>;
+  writeObject?(objectKey: string, data: Buffer): Promise<{ sha256: string; sizeBytes: number }>;
+  readObject?(objectKey: string): Promise<Buffer>;
+  deleteObject(obj: {
+    objectKey: string;
+    cloudinaryPublicId?: string | null;
+    resourceType?: MediaResourceType;
+    deliveryType?: MediaDeliveryType;
+  }): Promise<void>;
   deleteUserPrefix(userId: string): Promise<number>;
   countUserPrefix(userId: string): Promise<number>;
+  getUsageReport?(): Promise<StorageUsageReport>;
 }
 
 /**
- * Zero-cost local filesystem StorageProvider for development (ADR-009).
- * Stores files strictly outside any public web root and blocks path traversal.
+ * Zero-cost local filesystem StorageProvider for offline dev and testing (ADR-009).
  */
 export class LocalFsStorageProvider implements StorageProvider {
   public readonly backendName = 'LOCAL_FS' as const;
   private readonly rootDir: string;
+  private readonly signingSecret: string;
 
-  constructor(rootDir: string) {
+  constructor(rootDir: string, signingSecret = 'local-dev-storage-signing-secret') {
     this.rootDir = path.resolve(rootDir);
+    this.signingSecret = signingSecret;
   }
 
   public generateServerKey(
@@ -94,6 +171,36 @@ export class LocalFsStorageProvider implements StorageProvider {
     }
     const ext = ALLOWED_UPLOAD_MIME_TYPES[mime];
     return `users/${userId}/${category}/${crypto.randomUUID()}.${ext}`;
+  }
+
+  public async initSignedUpload(params: {
+    objectId: string;
+    userId: string;
+  }): Promise<SignedUploadInitResult> {
+    const token = signStorageToken(
+      { objectId: params.objectId, userId: params.userId, op: 'upload' },
+      this.signingSecret,
+      300,
+    );
+    return {
+      mode: 'local_put',
+      uploadUrl: `/api/v1/storage/upload?token=${encodeURIComponent(token)}`,
+      expiresInSeconds: 300,
+    };
+  }
+
+  public async getSignedDownloadUrl(
+    obj: Pick<IStoredObject, '_id' | 'userId'>,
+  ): Promise<{ downloadUrl: string; expiresInSeconds: number }> {
+    const token = signStorageToken(
+      { objectId: obj._id.toString(), userId: obj.userId.toString(), op: 'download' },
+      this.signingSecret,
+      300,
+    );
+    return {
+      downloadUrl: `/api/v1/storage/download?token=${encodeURIComponent(token)}`,
+      expiresInSeconds: 300,
+    };
   }
 
   private resolveSafePath(objectKey: string): string {
@@ -128,8 +235,8 @@ export class LocalFsStorageProvider implements StorageProvider {
     }
   }
 
-  public async deleteObject(objectKey: string): Promise<void> {
-    const filePath = this.resolveSafePath(objectKey);
+  public async deleteObject(obj: { objectKey: string }): Promise<void> {
+    const filePath = this.resolveSafePath(obj.objectKey);
     await fs.rm(filePath, { force: true });
   }
 
