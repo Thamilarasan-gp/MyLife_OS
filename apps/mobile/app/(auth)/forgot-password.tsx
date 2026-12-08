@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { THEME_TOKENS, forgotPasswordSchema } from '@mylife/shared';
 import { Button, Card, TextField } from '../../src/design-system';
@@ -38,30 +39,66 @@ export default function ForgotPasswordScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Reset your password</Text>
-      <Text style={styles.subtitle}>
-        We will send a 6-digit verification code if an account matches your email.
-      </Text>
-      <Card style={styles.card}>
+      <View style={styles.iconHeader}>
+        <View style={styles.iconWell}>
+          <Ionicons name="key-outline" size={24} color={THEME_TOKENS.colors.primary} />
+        </View>
+        <Text style={styles.title}>Reset your password</Text>
+        <Text style={styles.subtitle}>
+          Enter your account email and we will dispatch a 6-digit verification code.
+        </Text>
+      </View>
+
+      <Card variant="elevated" style={styles.card}>
         <TextField
-          label="Email"
+          label="Email Address"
+          leftIcon="mail-outline"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
           placeholder="you@example.com"
         />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Button title="Send Verification Code" onPress={() => void handleRequestOtp()} loading={loading} />
+        {error ? (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle-outline" size={16} color={THEME_TOKENS.colors.danger} />
+            <Text style={styles.error}>{error}</Text>
+          </View>
+        ) : null}
+        <Button
+          title="Send Verification Code"
+          iconName="send-outline"
+          onPress={() => void handleRequestOtp()}
+          loading={loading}
+        />
       </Card>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 20, gap: 16 },
-  title: { fontSize: 24, fontWeight: '800', color: THEME_TOKENS.colors.inkPrimary },
-  subtitle: { fontSize: 14, color: THEME_TOKENS.colors.inkSecondary },
+  container: { padding: 20, gap: 18 },
+  iconHeader: { gap: 8 },
+  iconWell: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: THEME_TOKENS.colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  title: { fontSize: 26, fontWeight: '800', color: THEME_TOKENS.colors.inkPrimary, letterSpacing: -0.4 },
+  subtitle: { fontSize: 14, color: THEME_TOKENS.colors.inkSecondary, lineHeight: 20 },
   card: { gap: 14 },
-  error: { color: THEME_TOKENS.colors.danger, fontSize: 13, fontWeight: '600' },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME_TOKENS.colors.dangerSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  error: { flex: 1, color: THEME_TOKENS.colors.danger, fontSize: 13, fontWeight: '600' },
 });

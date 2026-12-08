@@ -16,3 +16,7 @@ jest.mock('expo-secure-store', () => {
 jest.mock('@react-native-community/netinfo', () => ({
   useNetInfo: () => ({ isConnected: true, isInternetReachable: true }),
 }));
+
+jest.mock('@expo/vector-icons', () => ({
+  Ionicons: () => null,
+}));
