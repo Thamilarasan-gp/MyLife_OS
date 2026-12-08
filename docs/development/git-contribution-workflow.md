@@ -43,7 +43,7 @@
 1. **Start Task (`/branch-workflow` or ask `/branch`):**
    Inspect `git status` & current branch $\rightarrow$ preserve uncommitted work $\rightarrow$ `git fetch origin --prune` $\rightarrow$ fast-forward `main` $\rightarrow$ create & switch to `<type>/<issue>-<description>` $\rightarrow$ report branch & commit SHA.
 2. **Implement Within Guardrails:**
-   Preserve the 11 modules, 102-screen vision (`S001`–`S102`), 5-tab + Hub navigation, `BigInt` + decimal-string money precision, composite FKs + RLS, and `PendingApproval` safety gates. Update `docs/` if behavior or architecture changes.
+   Preserve the 11 modules, 102-screen vision (`S001`–`S102`), 5-tab + Hub navigation, `BigInt` + decimal-string money precision, MongoDB tenant-plugin + parent-ownership isolation, zero-cost-first rules, and `PendingApproval` safety gates. Update `docs/` if behavior or architecture changes.
 3. **Commit (`/commit-workflow` or ask `/commit`):**
    Inspect `git diff` $\rightarrow$ check for secrets/unrelated files $\rightarrow$ run relevant tests, lint, & typecheck $\rightarrow$ fix failures $\rightarrow$ stage explicit files $\rightarrow$ commit with Conventional Commit message $\rightarrow$ report hash & files.
 4. **Verify Readiness (`/feature-completion`):**
