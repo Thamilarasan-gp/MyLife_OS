@@ -45,11 +45,15 @@ Every requirement below is **mandatory** and maps directly to the **Zero-Cost-Fi
   - Strip phone numbers, account numbers, and raw identifiers via backend **PII Redaction Proxy** (critical because Gemini API free tier does not provide the same contractual zero-data-retention guarantee as paid enterprise tiers; disclose clearly in `S019` & `S096`).
 - [ ] **Quota Guard & Graceful Fallback:** Track RPM/RPD budgets in Redis; trip circuit breaker on `429` / quota exhaustion and fall back to deterministic template briefings without infinite retries or auto-enabling paid billing.
 
-## 5. File Storage (`StorageProvider`) & Financial Precision
-- [ ] **Private Storage & Server-Generated Keys:** Files live outside any public web root (`./storage/users/{userId}/{category}/{uuid}.{ext}` in dev `LOCAL_FS`, or private bucket if upgraded later). Client never supplies file paths/keys; reject path traversal (`..`).
-- [ ] **Upload Bounds, Content Validation & Download Gate:**
-  - Enforce max upload size and MIME allowlist (`image/jpeg`, `image/png`, `application/pdf`, `audio/m4a`).
-  - Upload verification checks **magic bytes** (`verifiedMimeType`), computes `sha256`, and updates `StoredObject.scanStatus` (`CLEAN` required before issuing any signed download URL; `INFECTED` deleted immediately). *(Note: Full ClamAV daemon is optional locally and deferred in \$0 cloud hosts).*
+## 5. Media Storage (`StorageProvider`: Cloudinary Free + `LOCAL_FS`) & Financial Precision
+- [ ] **Backend-Only Secrets & Server-Generated Keys:** `CLOUDINARY_API_SECRET` lives exclusively in Fastify backend env — **never** in Expo (`EXPO_PUBLIC_*`). Client never chooses upload folders or paths; server generates `users/${userId}/${category}/${uuid}.${ext}` (`LOCAL_FS`) or `mylife_os/users/${userId}/${category}/${uuid}` (`CLOUDINARY`). Reject path traversal (`..`).
+- [ ] **Signed Uploads, Private/Authenticated Delivery & Metadata:**
+  - Generate signed Cloudinary upload parameters (`timestamp`, `signature`, `public_id`, `type: 'authenticated' | 'private'`, `allowed_formats`) on the backend.
+  - Store `cloudinaryPublicId`, `resourceType` (`image | video | raw`), `deliveryType`, `format`, `bytes`, and `version` in MongoDB `StoredObject`.
+  - Enforce size caps (app caps + Cloudinary Free Plan caps: 10 MB image/raw, 100 MB video) and MIME/format allowlists (`image/jpeg`, `image/png`, `video/mp4`, `application/pdf`, `audio/m4a`).
+  - Gate all download URLs on `StoredObject.userId === req.userId` AND `scanStatus === 'CLEAN'`, issuing short-lived (300s) signed URLs (`private_download_url` / signed `authenticated` URL, attachment disposition for PDFs — never public unsigned URLs for sensitive documents).
+  - Monitor cached `cloudinary.api.usage()` in Redis to warn before reaching the **25-credit** Free Plan limit; **never** auto-upgrade billing.
+  - Nightly BullMQ cleanup destroys orphaned `PENDING_UPLOAD` (>1h) and expired/soft-deleted Cloudinary assets via `uploader.destroy`. *(Note: Cloudinary AV/moderation add-ons are paid and not enabled at \$0).*
 - [ ] **Biometric Lock & Screen Masking:** Implement `expo-local-authentication` gate (`S097`) for app unlock or Finance/Health tabs, plus "Hide Balances" toggle and OS app-switcher blur.
 - [ ] **Financial Precision, Validators & State Guards:** Store `Schema.Types.BigInt` (BSON `Int64`) minor units in MongoDB with Mongoose validators (`Transaction.amountMinor > 0n`, `limitMinor >= 0n`, `targetMinor > 0n`, `principalMinor > 0n`, `remainingMinor >= 0n`, `currency ~ /^[A-Z]{3}$/`); serialize JSON DTOs as **decimal strings** (`amountDecimal`, `amountMinor`); use `BigInt` integer math + ISO-4217 table (`INR: 2`, `USD: 2`, `JPY: 0`, `KWD: 3`) — **zero floating-point arithmetic**. Enforce partial unique indexes (`partialFilterExpression: { key: { $type: 'string' } }`) + monotonic status transitions via atomic `findOneAndUpdate`.
 
@@ -62,6 +66,6 @@ Every requirement below is **mandatory** and maps directly to the **Zero-Cost-Fi
   2. Immediately revoke all `RefreshToken`s and `UserDevice` push tokens (`SESSIONS_REVOKED`).
   3. Call external Google OAuth revocation endpoints using `PurgeRecoveryOutbox` with durable BullMQ retry (`OAUTH_REVOKED`, then clear encrypted revoke payload).
   4. Explicitly run `deleteMany({ userId })` across **every model in `TENANT_MODELS`** (verified against `mongoose.modelNames()` in CI) plus `User` and `AuditLog` (`DB_PURGED`).
-  5. Delete all files under `users/${userId}/` via `StorageProvider` and verify 0 remaining files (`STORAGE_PURGED -> VERIFIED_COMPLETE`).
+  5. Delete all user assets under `users/${userId}/` (`LOCAL_FS`) and/or `mylife_os/users/${userId}/` across `image`, `video`, `raw` (`CLOUDINARY` `delete_resources_by_prefix`) via `StorageProvider` and verify 0 remaining assets (`STORAGE_PURGED -> VERIFIED_COMPLETE`).
   6. Emit a **pseudonymized** `ComplianceAuditEvent` (`HMAC-SHA256(AUDIT_SALT, userId)` `subjectHash` + `purgeReceiptId` + `occurredAt`, zero PII).
   7. Note Atlas M0 limitation: M0 free tier does not maintain automated Cloud Backup snapshots; users rely on `S098 Data Export`.

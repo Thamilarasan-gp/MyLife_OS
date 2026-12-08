@@ -75,14 +75,17 @@ This document records the core architectural decisions for **MyLife_OS**, update
 
 ---
 
-## ADR-009: Local File Storage in Dev (Zero Cost) & Private Object Storage Abstraction
-- **Context:** Paid S3/R2 buckets or ClamAV daemons add cost or RAM overhead during \$0 local development (and Cloudflare R2 requires a payment method on file even for its 10 GB free tier). Also, storing binaries in MongoDB Atlas M0 would rapidly exhaust its 512 MB limit.
+## ADR-009: Media Storage Abstraction (`LOCAL_FS` Dev + Cloudinary Free Plan)
+- **Context:** Storing binary images, videos, voice clips, and PDFs inside MongoDB Atlas M0 would rapidly exhaust its 512 MB limit, while paid S3/R2 buckets or ClamAV daemons add cost or require a credit card on file. We need zero-cost image/video transformations, raw PDF/document storage, and strict private access control behind a swappable interface.
 - **Decision:**
-  1. Define a clean `StorageProvider` interface in `apps/api`:
-     - **Development Default (`LOCAL_FS` — \$0):** Store uploads on local disk (`./storage/users/${userId}/${category}/${uuid}.${ext}` outside git root) via signed short-lived Fastify upload/download tokens, enforcing max file size and **magic-byte MIME verification** (`image/jpeg`, `image/png`, `application/pdf`, `audio/m4a`).
-     - **Optional Production Adapter (`R2` / `S3`):** Swappable only if/when the user approves an object-storage provider.
-  2. Track every file in `StoredObject` with `userId` ownership checks and `scanStatus` gating (`CLEAN` / verified magic-byte state required before issuing download URLs).
-  3. **Malware Scanning Tradeoff:** Lightweight magic-byte + size validation runs at **\$0**. Full ClamAV daemon (~1–1.5 GB RAM) is optional locally in Docker and **deferred** on zero-cost cloud tiers unless explicitly provisioned.
+  1. Keep all media operations behind a unified **`StorageProvider` (`MediaStorageService`)** abstraction in `apps/api`:
+     - **`LOCAL_FS` (Offline/Local Dev Default — \$0):** Stores uploads on local disk (`./storage/users/${userId}/${category}/${uuid}.${ext}` outside git root) via signed short-lived Fastify tokens with magic-byte MIME verification.
+     - **`CLOUDINARY` (Cloudinary Free Plan — \$0):** Primary cloud media backend for images (with transformations), videos, and raw files (PDFs/documents/exports).
+     - Swapping to another provider (`R2` / `S3`) later requires only a new adapter implementing `StorageProvider`.
+  2. **Zero Secret Exposure & Server-Controlled Keys:** `CLOUDINARY_API_SECRET` lives strictly on the Fastify backend. Expo never receives master secrets or chooses upload paths; Fastify generates deterministic `publicId = mylife_os/users/${userId}/${category}/${uuid}`, `folder`, `timestamp`, `allowed_formats`, and signed upload parameters.
+  3. **Private / Authenticated Delivery & Metadata:** Sensitive files (`DOCUMENT_SCAN`, `VOICE_CLIP`, `DATA_EXPORT`) and user media use Cloudinary `type: 'authenticated'` or `'private'` (never public unsigned URLs). MongoDB (`StoredObject`) tracks `cloudinaryPublicId`, `resourceType` (`image | video | raw`), `deliveryType`, `format`, `version`, `bytes`, and `scanStatus`. Presigned/signed short-lived download URLs (300s) are generated ONLY after verifying `StoredObject.userId === req.userId` and `scanStatus === 'CLEAN'`.
+  4. **File Limits, Usage Monitoring & Orphan Cleanup:** Enforce app size caps + Cloudinary Free Plan limits (e.g., 10 MB image/raw, 100 MB video) and cache `cloudinary.api.usage()` in Redis (every 15–30 min, respecting Free Plan Admin API rate limits) to warn before hitting the **25-credit** monthly Free Plan cap — **never auto-upgrading billing**. Nightly BullMQ retention deletes orphaned `PENDING_UPLOAD` (>1h) and expired/soft-deleted Cloudinary assets via `uploader.destroy`.
+  5. **Malware Scanning Tradeoff:** Cloudinary's AV/moderation add-ons are paid; under Zero-Cost-First, uploads rely on strict `allowed_formats`, size limits, private/authenticated signed URLs, and attachment disposition for raw PDFs (ClamAV remains optional locally).
 
 ---
 
@@ -90,5 +93,5 @@ This document records the core architectural decisions for **MyLife_OS**, update
 - **Context:** MongoDB has **no `ON DELETE CASCADE`**, so deleting a `User` document leaves orphaned child collections unless deleted explicitly, while `AccountPurgeJob` must survive `User` deletion to finish async OAuth/file cleanup.
 - **Decision:**
   1. Maintain a **central Tenant Model Registry** (`TENANT_MODELS`) in `AccountPurgeService` (verified in CI against `mongoose.modelNames()` so no future model is ever missed).
-  2. Execute deletion via `AccountPurgeJob` + `PurgeRecoveryOutbox` (independent collections with `targetUserId` and **no cascade from `User`**): revoke `RefreshToken`s + `UserDevice`s $\rightarrow$ revoke OAuth via `PurgeRecoveryOutbox` $\rightarrow$ `deleteMany({ userId })` across all `TENANT_MODELS` + delete `User` $\rightarrow$ delete `./storage/users/${userId}/` directory & verify 0 remaining files $\rightarrow$ emit pseudonymized `ComplianceAuditEvent` (`HMAC-SHA256(AUDIT_SALT, userId)` `subjectHash`, zero PII).
+  2. Execute deletion via `AccountPurgeJob` + `PurgeRecoveryOutbox` (independent collections with `targetUserId` and **no cascade from `User`**): revoke `RefreshToken`s + `UserDevice`s $\rightarrow$ revoke OAuth via `PurgeRecoveryOutbox` $\rightarrow$ `deleteMany({ userId })` across all `TENANT_MODELS` + delete `User` $\rightarrow$ delete `./storage/users/${userId}/` (`LOCAL_FS`) and/or `delete_resources_by_prefix("mylife_os/users/${userId}/")` across `image`, `video`, `raw` (`CLOUDINARY`) & verify 0 remaining assets $\rightarrow$ emit pseudonymized `ComplianceAuditEvent` (`HMAC-SHA256(AUDIT_SALT, userId)` `subjectHash`, zero PII).
   3. **Atlas M0 Backup Limitation:** Atlas M0 free tier does **not** include automated Cloud Backup/PITR snapshots; retention & recovery rely on user-initiated `S098 Data Export` and `TTL` indexes keeping total DB usage well below 512 MB.

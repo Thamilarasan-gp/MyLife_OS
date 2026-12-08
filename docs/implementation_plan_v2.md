@@ -1,7 +1,7 @@
 # My Life OS — Implementation Plan v2.0 (Zero-Cost-First Baseline)
 
 > **Project:** MY LIFE OS — *Your Life. One System.*  
-> **Status:** Revised Zero-Cost-First Specification (MongoDB Atlas M0 + Mongoose, Local Docker Redis, Local FS Dev Storage, Gemini API Free Tier)  
+> **Status:** Revised Zero-Cost-First Specification (MongoDB Atlas M0 + Mongoose, Local Docker Redis, Cloudinary Free Plan + Local FS Dev Storage, Gemini API Free Tier)  
 > **Companion Documents:**  
 > - [architecture_decisions.md](./architecture_decisions.md) — Architectural Decision Records (ADRs 001–010)  
 > - [database_design.md](./database_design.md) — Complete MongoDB Atlas M0 / Mongoose Schema & Indexing  
@@ -33,11 +33,11 @@ My Life OS uses a **TypeScript Modular Monolith** backend paired with a **React 
          |                        |                        |
          v                        v                        v
 +-----------------+    +--------------------+    +------------------+
-| MongoDB Atlas   |    | Redis (Docker) +   |    | File Storage     |
-| M0 Free Tier    |    | BullMQ             |    | Local FS (Dev) / |
-| Mongoose 8+     |    | 15-min Timezone    |    | Swappable S3/R2  |
-| Tenant Plugin   |    | Dispatcher, Event  |    | Adapter (Photos/ |
-| BSON Int64/TTL  |    | Workers & Retries  |    | Docs/Voice/Exp)  |
+| MongoDB Atlas   |    | Redis (Docker) +   |    | Media Storage    |
+| M0 Free Tier    |    | BullMQ             |    | Cloudinary Free  |
+| Mongoose 8+     |    | 15-min Timezone    |    | Plan / Local FS  |
+| Tenant Plugin   |    | Dispatcher, Event  |    | (Photos/Videos/  |
+| BSON Int64/TTL  |    | Workers & Retries  |    |  PDFs/Exports)   |
 +-----------------+    +---------+----------+    +------------------+
                                  |
          +-----------------------+-----------------------+
@@ -62,7 +62,7 @@ My Life OS uses a **TypeScript Modular Monolith** backend paired with a **React 
 | **Backend API** | Node.js 22 LTS + Fastify + TypeScript + `fastify-type-provider-zod` | Modular monolith with Pino redaction & typed Zod OpenAPI contracts |
 | **Database** | **MongoDB Atlas M0 (Free Tier, 512 MB) + Mongoose 8+** | Tenant-plugin isolation, parent-ownership checks, `localDate`, `BigInt` (`Int64`), TTL indexes |
 | **Jobs & Events** | **Local Redis via Docker (`redis:7-alpine`) + BullMQ** | 15-min timezone dispatcher (underscore/hyphen `jobId`s), Domain Event Engine, outbox push |
-| **File Storage** | **Local Filesystem (`LOCAL_FS`) in dev** behind `StorageProvider` | Server-generated keys, size/MIME/magic-byte validation, signed short-lived URLs (\$0 dev) |
+| **Media Storage** | **Cloudinary Free Plan (25 credits/mo) + `LOCAL_FS` Dev** behind `StorageProvider` | Backend-signed uploads (`mylife_os/users/{userId}/...`), authenticated/private delivery, usage monitor, zero secrets in Expo |
 | **AI Engine** | **Google Gemini API (Free Tier)** via Backend AI Proxy | RPM/RPD quota guard, circuit breaker + deterministic fallback, PII redaction, `PendingApproval` gate |
 | **Observability** | Pino (structured JSON logs) + optional Sentry free tier + `/health/live` & `/health/ready` | End-to-end `requestId` tracing without PII leakage |
 
@@ -325,7 +325,7 @@ AI in My Life OS is **not** a standalone chatbot — it is an **event-driven orc
 | **Android Health Connect** | Read: Sleep, Steps, HeartRate, Weight, Exercise, BloodPressure | On-foreground + periodic background sync via `react-native-health-connect` | Requires `expo-dev-client` + Play Store Health Connect declaration form (\$25 Play Console fee for store release; \$0 local APK). |
 | **Apple HealthKit** | Read: SleepAnalysis, StepCount, HeartRate, BodyMass, Workouts, BloodPressure | Native HealthKit observer/query via `react-native-health` | Requires `expo-dev-client` + paid Apple Developer Account (\$99/yr) for physical iOS distribution. |
 | **Expo Push (FCM/APNs)** | OS Notification Permission | `UserDevice` token registry + transactional `NotificationOutbox` (`PENDING -> SENDING -> SENT`) + receipt cleanup | Deep-links to `/approvals`, `/briefing/[id]`, `/career/emails/[id]`. |
-| **File Storage (`StorageProvider`)** | Private local folder (`LOCAL_FS` in dev) | Server-generated keys (`users/{userId}/{cat}/{uuid}.{ext}`) in `StoredObject`; signed short-lived upload/download URLs | Enforces upload-size caps & magic-byte MIME validation at \$0 (`scanStatus === 'CLEAN'` required before download). Paid R2/S3/ClamAV never enabled without approval. |
+| **Media Storage (`StorageProvider`)** | `LOCAL_FS` (dev) / **Cloudinary Free Plan** (`authenticated`/`private`) | Backend issues signed upload params (`mylife_os/users/{userId}/...`) & 300s signed download URLs; metadata in `StoredObject` | `CLOUDINARY_API_SECRET` strictly backend-only; enforces size/format limits & caches `api.usage()` to warn before 25 credits/mo cap. Never auto-upgrades billing. |
 
 ---
 
@@ -366,7 +366,7 @@ AI in My Life OS is **not** a standalone chatbot — it is an **event-driven orc
 | **Database (`MongoDB Atlas M0`)** | 512 MB storage, 3-node Replica Set (ACID tx supported), 500 max connections | **No automated Cloud Backup/PITR**; 512 MB cap (mitigated by TTL indexes & no raw email bodies/blobs). Paid M10+ starts ~\$57/mo if exceeded. |
 | **AI (`Gemini API Free Tier`)** | \$0 via Google AI Studio free tier | Strict RPM/RPD caps (handled via Redis quota tracker + deterministic fallback). **Free-tier terms may allow Google data review** — keep `aiAllowFinance`/`aiAllowHealth` opt-in & redact PII; paid tier needed for zero-retention SLA. |
 | **Redis & BullMQ** | **\$0 locally via Docker** (`redis:7-alpine`) | Free serverless Redis tiers (e.g., Upstash) limit daily commands and **are incompatible with standard BullMQ idle polling** in production. Always-on 24/7 production worker requires an Always-Free VM or low-cost VPS (~+\$5–7/mo). |
-| **File Storage (`LOCAL_FS`)** | **\$0 local disk storage** (`./storage`) | Local filesystem does not persist across ephemeral cloud containers. Production multi-user file hosting requires Cloudflare R2 (10 GB free, **card required on file**) or S3. Full ClamAV consumes ~1.5 GB RAM. |
+| **Media Storage (`Cloudinary Free` + `LOCAL_FS`)** | **\$0** local disk (`./storage`) + **Cloudinary Free Plan** (25 credits/mo: 1 GB storage, 1 GB bandwidth, or 1,000 transforms/credit; 10 MB image/raw, 100 MB video) | **Admin API rate-limited (~500/hr)** — cache usage check in Redis and warn/throttle before hitting 25 credits/mo. Cloudinary AV/moderation add-ons are paid (not enabled). Paid Cloudinary Plus starts ~\$89+/mo if exceeded. |
 | **Mobile Builds & Distribution** | **\$0** local Android builds (`npx expo run:android`), GitHub Free, EAS free quota | **Google Play Store:** \$25 one-time fee. **Apple Developer (iOS TestFlight / App Store / physical HealthKit / APNs):** **\$99/year** (cannot be \$0). |
 | **Gmail Public Verification** | **\$0** in Google OAuth Testing Mode (up to 100 test users) | Public release >100 users with `gmail.readonly` requires **Google CASA security assessment** (typically **\$500–\$4,500+/year**). |
 
@@ -374,7 +374,7 @@ AI in My Life OS is **not** a standalone chatbot — it is an **event-driven orc
 
 ## 8. Production Readiness Baseline (Zero-Cost Conscious)
 
-- **Containers & Env:** Multi-stage `Dockerfile` for API + Worker processes; Zod-validated startup environment (`MONGODB_URI`, `REDIS_URL`, `JWT_ACCESS_SECRET`, `OTP_HMAC_SECRET`, `KEK_KEY_V1`, `AUDIT_HMAC_SALT`, `STORAGE_BACKEND=local`, `LOCAL_STORAGE_DIR`, `AI_API_KEY`, `SENTRY_DSN`). Never auto-enable billing or paid services.
+- **Containers & Env:** Multi-stage `Dockerfile` for API + Worker processes; Zod-validated startup environment (`MONGODB_URI`, `REDIS_URL`, `JWT_ACCESS_SECRET`, `OTP_HMAC_SECRET`, `KEK_KEY_V1`, `AUDIT_HMAC_SALT`, `STORAGE_BACKEND=local|cloudinary`, `LOCAL_STORAGE_DIR`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `AI_API_KEY`, `SENTRY_DSN`). Never auto-enable billing or paid services.
 - **Mobile Builds:** Local `expo-dev-client` builds (`npx expo run:android` at \$0) + optional EAS Build free tier (`development`, `preview`, `production` profiles).
 - **Index Sync & Purge Compliance:** Explicit `syncIndexes()` release script for MongoDB + CI test verifying `TENANT_MODELS` covers all `mongoose.modelNames()` + `AccountPurgeJob`/`PurgeRecoveryOutbox` verification.
 - **Monitoring:** Pino structured logs + optional free-tier Sentry (PII scrubbing enabled) + BullMQ dead-letter & Gemini quota monitoring.

@@ -21,12 +21,12 @@ This roadmap ensures we never build 102 half-finished screens at once, guarantee
 2. Local `docker-compose.yml` for **Redis 7** (plus MongoDB Atlas M0 free-tier connection or optional local MongoDB replica set).
 3. Mongoose schemas (`database_design.md`), tenant-isolation plugin, parent-ownership verification helpers, `TENANT_MODELS` purge registry, validators, partial unique indexes, TTL indexes, + seed script.
 4. Auth endpoints & flows: Sign Up, Log In, Google PKCE Sign-In (`openid email profile`), Forgot Password, OTP Verification (HMAC-hashed, max 5 attempts), 15-min Access JWT + 30-day rotating `RefreshToken`.
-5. `StorageProvider` (`LOCAL_FS` \$0 in dev) for `S011` Profile Photo (`StoredObject` server-generated keys, upload size bounds, magic-byte MIME validation, signed URLs, download blocked unless `scanStatus === 'CLEAN'`).
+5. `StorageProvider` abstraction (`LOCAL_FS` \$0 offline dev + **Cloudinary Free Plan** adapter for signed uploads/transformations/raw files): server-generated `publicId`s (`mylife_os/users/{userId}/...`), upload size bounds, format/MIME validation, `authenticated`/`private` delivery URLs, and 25-credit usage monitoring without exposing `CLOUDINARY_API_SECRET` to Expo.
 6. Mobile Design System (`Card`, `ProgressRing`, `ScreenState` loading/empty/error wrappers, `@gorhom/bottom-sheet`, 5-Tab Navigation Shell).
 
 ### Mandatory Testing Gates (Phase 0 Exit)
 - **Unit:** Zod validation schemas, JWT/refresh-token rotation & reuse-detection tests, OTP rate-limit/attempt tests, Mongoose tenant plugin negative test (rejects any query missing `userId`).
-- **API Integration & File Storage:** Auth lifecycle (`signup -> verify-otp -> login -> refresh -> revoke`), `/health/ready` MongoDB + Redis ping check, **`StorageProvider` server-key generation, magic-byte MIME rejection, size-cap enforcement, and download blocked unless `scanStatus === 'CLEAN'`**.
+- **API Integration & Media Storage:** Auth lifecycle (`signup -> verify-otp -> login -> refresh -> revoke`), `/health/ready` MongoDB + Redis ping check, **`StorageProvider` server-key generation, signed upload parameter generation (no secret leak), format/MIME & size-cap enforcement, authenticated/private download gating (`scanStatus === 'CLEAN'`), and Cloudinary 25-credit warning threshold test**.
 - **Mobile:** Expo Dev Client compiles cleanly on Android (and iOS config valid); Auth & Onboarding flow persists `UserPreferences` & `ianaTimezone`.
 
 ---
@@ -111,12 +111,12 @@ This roadmap ensures we never build 102 half-finished screens at once, guarantee
 ### Deliverables
 1. **AI Assistant Chat (`S088`) & Voice Assistant (`S089`):** PII-minimized cross-module context queries gated by `aiAllowFinance`/`aiAllowHealth`/`aiAllowEmail`, Gemini free-tier quota guard + graceful fallback UI, on-device speech dictation (\$0), and action proposals routed through `PendingApproval`.
 2. **Smart Automation Rules (`S092`) & Recommendations (`S091`):** User-configurable trigger/condition/cooldown rules across modules.
-3. **Privacy, Data Export & Idempotent Account Purge (`S096`, `S098`, `S102`):** Step-up OTP verification for async ZIP/JSON/CSV data export (`StorageProvider` download with `scanStatus === 'CLEAN'`) and zero-cascade `AccountPurgeJob` + `PurgeRecoveryOutbox` workflow (session revocation, durable OAuth revocation, explicit `deleteMany` across every model in `TENANT_MODELS`, durable storage `users/{userId}/` cleanup + verification, and pseudonymized `ComplianceAuditEvent`).
+3. **Privacy, Data Export & Idempotent Account Purge (`S096`, `S098`, `S102`):** Step-up OTP verification for async ZIP/JSON/CSV data export (`StorageProvider` private/signed download with `scanStatus === 'CLEAN'`) and zero-cascade `AccountPurgeJob` + `PurgeRecoveryOutbox` workflow (session revocation, durable OAuth revocation, explicit `deleteMany` across every model in `TENANT_MODELS`, durable `LOCAL_FS` + Cloudinary `delete_resources_by_prefix` cleanup + orphaned `PENDING_UPLOAD` pruning, and pseudonymized `ComplianceAuditEvent`).
 4. **Quota & Support (`S099`–`S101`):** Free-tier usage/quota visibility (`S099`), diagnostic bundle, About/legal pages.
 5. **Production Hardening:** Pino log redaction, BullMQ dead-letter & M0 512 MB storage monitoring, local Android release APK build (`\$0`; Play Store `\$25` / App Store `\$99/yr` only upon explicit user approval).
 
 ### Mandatory Testing Gates (Phase 5 Exit)
-- **Security & Purge Verification:** Execute full [security_checklist.md](./security_checklist.md); verify CI test that `TENANT_MODELS` matches 100% of `mongoose.modelNames()`; test `AccountPurgeJob` + `PurgeRecoveryOutbox` survival & idempotent resumption after `User` deletion (`DB_PURGED`) and simulated storage/OAuth failures, verifying 0 remaining user docs & 0 remaining files, and zero PII in `ComplianceAuditEvent`.
+- **Security & Purge Verification:** Execute full [security_checklist.md](./security_checklist.md); verify CI test that `TENANT_MODELS` matches 100% of `mongoose.modelNames()`; test `AccountPurgeJob` + `PurgeRecoveryOutbox` survival & idempotent resumption after `User` deletion (`DB_PURGED`) and simulated Cloudinary/OAuth failures, verifying 0 remaining user docs & 0 remaining assets, and zero PII in `ComplianceAuditEvent`.
 - **AI Adversarial, Quota & Privacy:** Verify per-module AI consent flags block unauthorized Finance/Health/Email context assembly; test Gemini `429` quota fallback UX; test AI Chat prompt-injection & cross-tenant `AiMessage`/`PendingApproval` ownership checks.
 - **Load & Resilience:** Benchmark 15-min dispatcher + TTL index pruning within Atlas M0 limits; verify zero duplicate push deliveries.
 - **Release Regression:** Full Maestro E2E suite on Android `expo-dev-client` preview build across all 5 tabs and Hub modules.

@@ -41,7 +41,7 @@ These rules apply whenever creating branches, editing files, running checks, com
 ## 3. MyLife_OS Architectural & Product Guardrails
 All changes must conform to the approved baseline documents:
 - [implementation_plan_v2.md](../../docs/implementation_plan_v2.md) — 11 modules, 102-screen inventory (`S001`–`S102`), 5-tab + Hub navigation (`Home | Planner | AI | Finance | Hub`), API/offline conventions.
-- [architecture_decisions.md](../../docs/architecture_decisions.md) — ADRs 001–010 (Zero-Cost-First, `expo-dev-client`, Fastify modular monolith, `NotificationOutbox`, Gemini quota guard, MongoDB tenant-plugin isolation, `DIRECT_AES_GCM`, `BigInt` minor-unit money + decimal-string serialization, `LOCAL_FS` `StorageProvider`, zero-cascade `AccountPurgeJob`).
+- [architecture_decisions.md](../../docs/architecture_decisions.md) — ADRs 001–010 (Zero-Cost-First, `expo-dev-client`, Fastify modular monolith, `NotificationOutbox`, Gemini quota guard, MongoDB tenant-plugin isolation, `DIRECT_AES_GCM`, `BigInt` minor-unit money + decimal-string serialization, `StorageProvider` (`LOCAL_FS` + Cloudinary Free Plan), zero-cascade `AccountPurgeJob`).
 - [database_design.md](../../docs/database_design.md) — MongoDB Atlas M0 + Mongoose 8+, tenant-plugin + parent-ownership checks, `localDate`, `Int64` minor-unit validators, partial unique & TTL indexes, state transitions.
 - [security_checklist.md](../../docs/security_checklist.md) — Auth/JWT/OTP, IDOR prevention, prompt-injection defense, `PendingApproval` gate, PII redaction.
 - [development_roadmap.md](../../docs/development_roadmap.md) — Six-phase sequence and mandatory phase exit gates.
