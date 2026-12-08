@@ -1,6 +1,6 @@
-﻿# My Life OS â€” Security & Privacy Requirements Checklist
+# My Life OS — Security & Privacy Requirements Checklist
 
-Every requirement below is **mandatory** and maps directly to [technical_review_report.md](./technical_review_report.md) and the final security & architecture corrections.
+Every requirement below is **mandatory** and maps directly to the **Zero-Cost-First** architecture (**MongoDB Atlas M0 + Mongoose**, **local Docker Redis**, **local FS storage**, **Gemini API free tier**).
 
 ---
 
@@ -8,63 +8,64 @@ Every requirement below is **mandatory** and maps directly to [technical_review_
 - [ ] **Password Hashing:** Argon2id (or bcrypt cost $\ge$ 12) for email/password accounts; never log or return `passwordHash`.
 - [ ] **Short-Lived Access JWT + Rotating Refresh Tokens:**
   - Access JWT TTL = **15 minutes**.
-  - Refresh Token TTL = **30 days**, stored as **SHA-256 hash** in `RefreshToken` with `familyId`.
-  - Refresh endpoint rotates token atomically; **reuse of a previously rotated token immediately revokes the entire `familyId`**.
+  - Refresh Token TTL = **30 days**, stored as **SHA-256 hash** in `RefreshToken` with `familyId` and TTL index.
+  - Refresh endpoint rotates token atomically inside a Mongoose session/update; **reuse of a previously rotated token immediately revokes the entire `familyId`**.
 - [ ] **Mobile Token Storage:** Store Access & Refresh tokens exclusively in `expo-secure-store` (Keychain/Keystore), never in `AsyncStorage` or unencrypted MMKV.
-- [ ] **OTP Hardening:** Generate cryptographically random 6-digit codes, store HMAC-SHA256 hash (`OtpVerification`), enforce **10-minute expiry** and **max 5 verification attempts**.
+- [ ] **OTP Hardening:** Generate cryptographically random 6-digit codes, store HMAC-SHA256 hash (`OtpVerification`), enforce **10-minute expiry** (with TTL index) and **max 5 verification attempts**.
 - [ ] **Google Sign-In:** Use Authorization Code + **PKCE** on mobile; exchange code on Fastify backend; strictly verify `id_token` `iss`, `aud`, `exp`, and `email_verified`.
 
-## 2. Multi-Tenant Isolation & API Authorization
-- [ ] **Universal `userId` + Composite Foreign-Key Constraints:** Every domain/child table carries `userId`; parent tables declare `@@unique([id, userId])` and child tables declare **composite FKs `(parentId, userId)`** preventing cross-tenant reference spoofing at the database engine level.
-- [ ] **PostgreSQL Row-Level Security (RLS) & Role Separation:**
-  - Migrate schema via `mylife_migrator` only; run API and per-user workers as non-owner, `NOBYPASSRLS` role **`mylife_app`** with `FORCE ROW LEVEL SECURITY` enabled on all tenant tables.
-  - Scope tenant context strictly per transaction via `SELECT set_config('app.current_user_id', userId, true)` (`is_local = true`, safe under PgBouncer pooling).
-  - Run the global 15-min scheduler via restricted read-only **`mylife_dispatcher`** role on `v_schedule_due_users` (zero PII/finance/health access).
-- [ ] **Zero IDOR Policy (Full CRUD):** Automated integration tests verify cross-tenant **Create (FK spoofing), Read, Update, and Delete** fail closed (`403`/`404`/DB constraint) across all 11 modules.
+## 2. Multi-Tenant Isolation & API Authorization (MongoDB + Mongoose)
+- [ ] **Mandatory `userId` + Mongoose Tenant Isolation Plugin:** Every tenant collection carries `userId: ObjectId (required)`. Global Mongoose query/hook plugin **throws/fails closed** if `userId` is omitted from any query or update.
+- [ ] **Explicit Parent-Ownership Verification:** Because MongoDB lacks foreign keys, every child write (`InteractionLog`, `Commitment`, `CareerEmail`, `InterviewEvent`, `GoalMilestone`, `HabitLog`, `LearningSession`, `AiMessage`, `DocumentExpiry`) **must** verify `await ParentModel.exists({ _id: parentId, userId }).session(session)` before inserting or updating.
+- [ ] **Atlas M0 Scoped DB User:** Connect API/workers using a scoped Atlas SCRAM user (`readWrite` on `mylife_os` only, TLS + IP allowlist).
+- [ ] **Zero IDOR Policy (Full CRUD):** Automated integration tests verify cross-tenant **Create (parent reference spoofing), Read, Update, and Delete** fail closed (`403`/`404`) across all 11 modules.
 - [ ] **Rate Limiting:** Redis-backed `@fastify/rate-limit` on `/auth/*`, `/otp/*`, `/ai/*`, `/export`, `/account`.
-- [ ] **Strict Input Validation:** All incoming params, queries, and bodies validated via `packages/shared` Zod schemas; reject unknown fields.
+- [ ] **Strict Input Validation:** All incoming params, queries, and bodies validated via `packages/shared` Zod schemas; reject unknown fields and enforce `sanitizeFilter` / no raw `$where` or unvalidated MongoDB operator injection (`$gt`, `$ne`, `$regex` from user JSON).
 
-## 3. OAuth Token Encryption (Envelope vs. Direct AES-256-GCM)
-- [ ] **Target Envelope Encryption Architecture (`ENVELOPE_KMS`):**
-  - Generate a fresh 256-bit **DEK** via CSPRNG per `ConnectedAccount` record.
-  - Encrypt OAuth tokens using **AES-256-GCM** with the DEK, a unique **96-bit CSPRNG IV**, and a **128-bit authentication tag**.
-  - Protect/wrap the DEK with a Cloud KMS **KEK** (AWS KMS / GCP KMS / Vault), storing `encryptedDek`, `kekKeyVersion`, `iv`, `authTag`, and ciphertext in `ConnectedAccount`.
-- [ ] **Explicit Direct AES-256-GCM MVP Option (`DIRECT_AES_GCM`):**
-  - If Phase 3 launches before Cloud KMS is provisioned, encrypt tokens with **Direct AES-256-GCM** (explicitly flagged as `encryptionMode = DIRECT_AES_GCM`, **not** envelope encryption) using a versioned server key (`kekKeyVersion = "v1"`), unique 96-bit IV, and 128-bit auth tag, keeping `encryptedDek` column ready for zero-downtime KMS migration.
+## 3. OAuth Token Encryption (`DIRECT_AES_GCM` Zero-Cost Default vs. `ENVELOPE_KMS`)
+- [ ] **Zero-Cost Default (`DIRECT_AES_GCM`):**
+  - Encrypt `ConnectedAccount` tokens using **Direct AES-256-GCM** (explicitly documented as direct encryption, **not** envelope encryption) with server key `KEK_KEY_V1`, unique **96-bit CSPRNG IV**, **128-bit authentication tag**, and `kekKeyVersion = "v1"`.
+  - Keep `encryptedDek` field ready in `ConnectedAccount` for future zero-schema-change upgrade if paid KMS (`ENVELOPE_KMS`) is explicitly approved.
 - [ ] **Separate Key-Rotation Procedures & Recovery:**
   - **`DIRECT_AES_GCM` Rotation:** Provision `KEK_KEY_V2` alongside `KEK_KEY_V1` (read both, write `v2`); batch worker decrypts `v1` rows, generates **fresh 96-bit CSPRNG IVs**, re-encrypts under `KEK_KEY_V2`, updates `kekKeyVersion = 'v2'`, verifies zero `v1` rows remain, and retires `v1`.
-  - **`ENVELOPE_KMS` Rotation:** Activate KMS KEK `v2`; batch worker calls `KMS.ReEncrypt(encryptedDek, v2)` (never exposing plaintext DEKs or tokens to app memory), updates `encryptedDek` + `kekKeyVersion = 'v2'`, verifies zero `v1` rows remain, and schedules `v1` retirement.
-  - **Recovery:** Key loss fails closed (never plaintext fallback); recovery uses dual-custody KMS backup or user OAuth re-consent.
+  - **`ENVELOPE_KMS` Rotation (if enabled later):** Activate KMS KEK `v2`; batch worker calls `KMS.ReEncrypt(encryptedDek, v2)` without exposing plaintext DEKs or tokens to app memory, updates `encryptedDek` + `kekKeyVersion = 'v2'`.
+  - **Recovery:** Key loss fails closed (never plaintext fallback); recovery uses secure offline key backup or user OAuth re-consent.
 - [ ] **Least-Privilege Incremental Scopes & Revocation:** Login uses `openid email profile`; Gmail uses `gmail.readonly`; Calendar uses `calendar.events`. Disconnecting in `S095` revokes the token at Google AND deletes stored ciphertexts.
-- [ ] **Google CASA Awareness:** Enforce test-user caps (<100) until Google Restricted Scope verification is completed for public launch.
+- [ ] **Google CASA Awareness:** Enforce Google OAuth Testing Mode caps (<100 test users at \$0) until paid Google Restricted Scope verification is explicitly approved.
 
-## 4. AI Privacy, Prompt-Injection Defense & Human-in-the-Loop
+## 4. AI Privacy, Gemini Free-Tier Risks, Prompt-Injection & Human-in-the-Loop
 - [ ] **Multi-Layer Prompt-Injection Defense (Delimiters Alone Are Insufficient):**
   - Wrap untrusted Gmail content in `<untrusted_email_data>` delimiters **only as a weak signal**, never as a security boundary.
-  - Enforce **strict JSON Schema structured outputs** + server-side **Zod validation** (bounded strings, strict category enums, ISO date regex).
-  - Restrict outputs strictly to **allowlisted `PendingApproval.actionType` enums** â€” zero arbitrary tool calls, SQL, or outbound URL fetches from LLM output.
+  - Enforce **strict Gemini JSON Schema structured outputs** + server-side **Zod validation** (bounded strings, strict category enums, ISO date regex).
+  - Restrict outputs strictly to **allowlisted `PendingApproval.actionType` enums** — zero arbitrary tool calls, DB queries, or outbound URL fetches from LLM output.
   - Bind authorization (`userId`) deterministically from backend session/job context, never from LLM payload fields.
-- [ ] **Human Approval Enforcement:** Sensitive or external write actions **must** create a `PendingApproval` record (`S031`) and wait for explicit user approval.
-- [ ] **Per-Module AI Consent Toggles & PII Redaction:** Enforce `aiAllowFinance`, `aiAllowHealth`, and `aiAllowEmail` before assembling prompts; strip phone numbers, account numbers, and raw identifiers via backend PII redaction proxy; configure zero-retention non-training AI API tier.
+- [ ] **Human Approval Enforcement:** Sensitive or external write actions **must** create a `PendingApproval` document (`S031`) and wait for explicit user approval.
+- [ ] **Gemini Free-Tier Privacy & Consent Controls:**
+  - Enforce `UserPreferences.aiAllowFinance` (default `false`), `aiAllowHealth` (default `false`), and `aiAllowEmail` on the backend before assembling any LLM prompt.
+  - Strip phone numbers, account numbers, and raw identifiers via backend **PII Redaction Proxy** (critical because Gemini API free tier does not provide the same contractual zero-data-retention guarantee as paid enterprise tiers; disclose clearly in `S019` & `S096`).
+- [ ] **Quota Guard & Graceful Fallback:** Track RPM/RPD budgets in Redis; trip circuit breaker on `429` / quota exhaustion and fall back to deterministic template briefings without infinite retries or auto-enabling paid billing.
 
-## 5. Private Object Storage & Financial Precision
-- [ ] **Private Bucket & Server-Generated Keys:** R2/S3 bucket has zero public access. Client never supplies object keys; backend generates `users/${userId}/${category}/${uuid}.${ext}` tracked in `StoredObject`.
-- [ ] **Upload Bounds, Content Validation & Malware Scanning:**
-  - Enforce max upload `Content-Length` and MIME allowlist (`image/jpeg`, `image/png`, `application/pdf`, `audio/m4a`).
-  - Upload verification worker validates **magic bytes** (`verifiedMimeType`), computes `sha256`, and runs **ClamAV / AV malware scan** (`scanStatus: PENDING_UPLOAD -> SCANNING -> CLEAN | INFECTED`).
-  - Delete `INFECTED` objects immediately; **never issue presigned GET download URLs unless `StoredObject.userId === req.userId` AND `scanStatus === 'CLEAN'`**.
+## 5. Media Storage (`StorageProvider`: Cloudinary Free + `LOCAL_FS`) & Financial Precision
+- [ ] **Backend-Only Secrets & Server-Generated Keys:** `CLOUDINARY_API_SECRET` lives exclusively in Fastify backend env — **never** in Expo (`EXPO_PUBLIC_*`). Client never chooses upload folders or paths; server generates `users/${userId}/${category}/${uuid}.${ext}` (`LOCAL_FS`) or `mylife_os/users/${userId}/${category}/${uuid}` (`CLOUDINARY`). Reject path traversal (`..`).
+- [ ] **Signed Uploads, Private/Authenticated Delivery & Metadata:**
+  - Generate signed Cloudinary upload parameters (`timestamp`, `signature`, `public_id`, `type: 'authenticated' | 'private'`, `allowed_formats`) on the backend.
+  - Store `cloudinaryPublicId`, `resourceType` (`image | video | raw`), `deliveryType`, `format`, `bytes`, and `version` in MongoDB `StoredObject`.
+  - Enforce size caps (app caps + Cloudinary Free Plan caps: 10 MB image/raw, 100 MB video) and MIME/format allowlists (`image/jpeg`, `image/png`, `video/mp4`, `application/pdf`, `audio/m4a`).
+  - Gate all download URLs on `StoredObject.userId === req.userId` AND `scanStatus === 'CLEAN'`, issuing short-lived (300s) signed URLs (`private_download_url` / signed `authenticated` URL, attachment disposition for PDFs — never public unsigned URLs for sensitive documents).
+  - Monitor cached `cloudinary.api.usage()` in Redis to warn before reaching the **25-credit** Free Plan limit; **never** auto-upgrade billing.
+  - Nightly BullMQ cleanup destroys orphaned `PENDING_UPLOAD` (>1h) and expired/soft-deleted Cloudinary assets via `uploader.destroy`. *(Note: Cloudinary AV/moderation add-ons are paid and not enabled at \$0).*
 - [ ] **Biometric Lock & Screen Masking:** Implement `expo-local-authentication` gate (`S097`) for app unlock or Finance/Health tabs, plus "Hide Balances" toggle and OS app-switcher blur.
-- [ ] **Financial Precision, DB Constraints & State Guards:** Store `BigInt` minor units in PostgreSQL with `CHECK` constraints (`Transaction.amount_minor > 0`, `limit_minor >= 0`, `target_minor > 0`, `principal_minor > 0`, `remaining_minor >= 0`, `currency ~ '^[A-Z]{3}$'`); serialize JSON DTOs as **decimal strings** (`amountDecimal`, `amountMinor`); use `BigInt` integer math + ISO-4217 table (`INR: 2`, `USD: 2`, `JPY: 0`, `KWD: 3`) â€” **zero floating-point arithmetic**. Enforce partial unique indexes (`WHERE key IS NOT NULL`) + monotonic status transitions via atomic `UPDATE ... WHERE status IN (...)`.
+- [ ] **Financial Precision, Validators & State Guards:** Store `Schema.Types.BigInt` (BSON `Int64`) minor units in MongoDB with Mongoose validators (`Transaction.amountMinor > 0n`, `limitMinor >= 0n`, `targetMinor > 0n`, `principalMinor > 0n`, `remainingMinor >= 0n`, `currency ~ /^[A-Z]{3}$/`); serialize JSON DTOs as **decimal strings** (`amountDecimal`, `amountMinor`); use `BigInt` integer math + ISO-4217 table (`INR: 2`, `USD: 2`, `JPY: 0`, `KWD: 3`) — **zero floating-point arithmetic**. Enforce partial unique indexes (`partialFilterExpression: { key: { $type: 'string' } }`) + monotonic status transitions via atomic `findOneAndUpdate`.
 
 ## 6. Worker Deduplication, Logging, Purge & Audit Reconciliation
-- [ ] **Safe BullMQ Job IDs, DB Uniqueness & Outbox Push Delivery:** Use hyphen/underscore-separated `jobId`s (`briefing_${type}_${userId}_${localDate}`, `push_${outboxId}`, never colons); enforce PostgreSQL `DailyBriefing @@unique([userId, localDate, type])` (`INSERT ... ON CONFLICT DO NOTHING`) to prevent duplicate *records*; write `NotificationOutbox` atomically inside the same DB transaction and claim deliveries via `PENDING | FAILED_RETRYABLE -> SENDING` before calling Expo Push to prevent duplicate *push dispatches* across crashes/retries.
-- [ ] **Pino Log Redaction:** Redact `authorization`, `cookie`, `password`, `otp`, `accessToken`, `refreshToken`, `secret`, and raw financial/health payloads from API logs and Sentry breadcrumbs (30-day log/Sentry TTL).
+- [ ] **Safe BullMQ Job IDs, MongoDB Uniqueness & Outbox Push Delivery:** Use hyphen/underscore-separated `jobId`s (`briefing_${type}_${userId}_${localDate}`, `push_${outboxId}`, never colons); enforce unique `{ userId, localDate, type }` on `DailyBriefing`; write `NotificationOutbox` atomically inside the same `session.withTransaction()` and claim via `PENDING | FAILED_RETRYABLE -> SENDING` before calling Expo Push.
+- [ ] **Pino Log Redaction:** Redact `authorization`, `cookie`, `password`, `otp`, `accessToken`, `refreshToken`, `secret`, and raw financial/health payloads from API logs (30-day log TTL).
 - [ ] **Step-Up Re-Authentication:** Require fresh OTP verification before triggering `S098 Data Export` or `S102 Delete Account`.
 - [ ] **Idempotent, User-Deletion-Surviving Account Purge (`AccountPurgeJob` + `PurgeRecoveryOutbox`):**
-  1. Ensure `AccountPurgeJob` and `PurgeRecoveryOutbox` have **NO foreign key to `User(id)`** so purge state and storage/OAuth recovery handles survive `User` deletion.
+  1. Ensure `AccountPurgeJob` and `PurgeRecoveryOutbox` have **no cascade from `User`** so purge state and storage/OAuth recovery handles survive `User` deletion.
   2. Immediately revoke all `RefreshToken`s and `UserDevice` push tokens (`SESSIONS_REVOKED`).
-  3. Call external Google OAuth revocation endpoints using `PurgeRecoveryOutbox` with durable BullMQ retry on transient failures (`OAUTH_REVOKED`, then clear encrypted revoke payload).
-  4. Hard-delete `User`, domain tables, and user-facing `AuditLog` in a DB transaction (`DB_PURGED`) â€” `AccountPurgeJob` survives intact.
-  5. Run durable BullMQ `storage-purge` job deleting all `users/${userId}/*` keys in R2/S3 with retries and `ListObjectsV2` zero-key verification (`STORAGE_PURGED -> VERIFIED_COMPLETE`).
-  6. Emit a **pseudonymized** `ComplianceAuditEvent` (`HMAC-SHA256(AUDIT_SALT, userId)` `subjectHash` + `purgeReceiptId` + `occurredAt`, zero PII) to preserve deletion/legal evidence without retaining personal data.
-  7. Document 30-day PostgreSQL backup snapshot aging + `subjectHash` tombstone check on disaster-recovery restores.
+  3. Call external Google OAuth revocation endpoints using `PurgeRecoveryOutbox` with durable BullMQ retry (`OAUTH_REVOKED`, then clear encrypted revoke payload).
+  4. Explicitly run `deleteMany({ userId })` across **every model in `TENANT_MODELS`** (verified against `mongoose.modelNames()` in CI) plus `User` and `AuditLog` (`DB_PURGED`).
+  5. Delete all user assets under `users/${userId}/` (`LOCAL_FS`) and/or `mylife_os/users/${userId}/` across `image`, `video`, `raw` (`CLOUDINARY` `delete_resources_by_prefix`) via `StorageProvider` and verify 0 remaining assets (`STORAGE_PURGED -> VERIFIED_COMPLETE`).
+  6. Emit a **pseudonymized** `ComplianceAuditEvent` (`HMAC-SHA256(AUDIT_SALT, userId)` `subjectHash` + `purgeReceiptId` + `occurredAt`, zero PII).
+  7. Note Atlas M0 limitation: M0 free tier does not maintain automated Cloud Backup snapshots; users rely on `S098 Data Export`.

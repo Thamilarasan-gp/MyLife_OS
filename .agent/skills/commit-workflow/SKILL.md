@@ -32,7 +32,7 @@ Validates changes, runs applicable checks, prevents committing secrets or unrela
 3. **Run relevant tests, lint, and type checks**
    Run checks matching the touched areas (after confirming scripts exist in `package.json`):
    - `packages/shared`: typecheck, unit tests (Zod schemas, money precision).
-   - `apps/api`: typecheck, lint, Prisma validation, unit/integration/security tests.
+   - `apps/api`: typecheck, lint, Mongoose schema/index checks, unit/integration/security tests.
    - `apps/mobile`: typecheck, lint, unit/UI tests.
    - Docs-only changes: link/consistency validation.
 

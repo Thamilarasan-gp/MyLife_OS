@@ -29,7 +29,7 @@ Performs a structured readiness audit of the current task branch against MyLife_
 
 3. **Review security, error handling, edge cases, and UI states**
    - Cross-check [security_checklist.md](../../../docs/security_checklist.md) and [database_design.md](../../../docs/database_design.md):
-     - Multi-tenant `userId` scoping, composite FKs, and RLS transaction context (`mylife_app`).
+     - Multi-tenant `userId` scoping via Mongoose tenant plugin, explicit parent-ownership verification, and Zero-Cost-First compliance.
      - No secrets/PII in logs, no unapproved sensitive writes (routed via `PendingApproval`), strict Zod validation, and safe error envelopes.
      - For mobile screens: verify Loading, Empty, Error, Offline states (`<ScreenState>`), safe areas, keyboard avoidance, and WCAG AA contrast.
 
