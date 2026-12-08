@@ -50,16 +50,13 @@ ios/*.xcodeproj/xcuserdata/
 *.aab
 .metro-health-check*
 
-# Prisma & Database Local Artifacts
-prisma/*.db
-prisma/*.db-journal
-*.sqlite
-*.sqlite3
+# Local File Storage (Never Commit User Uploads)
+storage/*
+!storage/.gitkeep
 
-# Docker & Local Storage Volumes
+# Docker & Local Database Volumes
 .docker/
-minio-data/
-postgres-data/
+mongo-data/
 redis-data/
 
 # Testing & E2E Artifacts

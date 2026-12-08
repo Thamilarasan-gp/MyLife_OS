@@ -1,21 +1,26 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: mylife_postgres
+  mongodb:
+    image: mongo:7
+    container_name: mylife_mongodb
     restart: unless-stopped
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-mylife_migrator}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mylife_local_dev_password}
-      POSTGRES_DB: ${POSTGRES_DB:-mylife_os}
+      - "${MONGO_PORT:-27017}:27017"
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes:
-      - mylife_pg_data:/var/lib/postgresql/data
+      - mylife_mongo_data:/data/db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mylife_migrator} -d ${POSTGRES_DB:-mylife_os}"]
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }"
+        ]
       interval: 5s
-      timeout: 5s
-      retries: 10
+      timeout: 10s
+      retries: 12
+      start_period: 5s
 
   redis:
     image: redis:7-alpine
@@ -32,26 +37,6 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    container_name: mylife_minio
-    restart: unless-stopped
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mylife_minio_admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-mylife_minio_local_dev}
-    command: ["server", "/data", "--console-address", ":9001"]
-    volumes:
-      - mylife_minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
-  mylife_pg_data:
+  mylife_mongo_data:
   mylife_redis_data:
-  mylife_minio_data:

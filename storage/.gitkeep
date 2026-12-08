@@ -1,0 +1,1 @@
+# Keeps local dev storage root directory in Git while ignoring all uploaded files under storage/*
