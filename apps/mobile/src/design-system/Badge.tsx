@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { THEME_TOKENS } from '@mylife/shared';
 
 export type BadgeTone = 'primary' | 'career' | 'health' | 'finance' | 'growth' | 'relationship' | 'neutral';
@@ -17,10 +18,19 @@ const TONE_MAP: Record<BadgeTone, { bg: string; text: string }> = {
   neutral: { bg: THEME_TOKENS.colors.surfaceSubtle, text: THEME_TOKENS.colors.inkSecondary },
 };
 
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: BadgeTone }) {
+export function Badge({
+  label,
+  tone = 'neutral',
+  iconName,
+}: {
+  label: string;
+  tone?: BadgeTone;
+  iconName?: keyof typeof Ionicons.glyphMap;
+}) {
   const palette = TONE_MAP[tone];
   return (
     <View style={[styles.badge, { backgroundColor: palette.bg }]}>
+      {iconName ? <Ionicons name={iconName} size={13} color={palette.text} /> : null}
       <Text style={[styles.text, { color: palette.text }]}>{label}</Text>
     </View>
   );
@@ -29,12 +39,16 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Badge
 const styles = StyleSheet.create({
   badge: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: THEME_TOKENS.radii.full,
   },
   text: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: 0.1,
   },
 });

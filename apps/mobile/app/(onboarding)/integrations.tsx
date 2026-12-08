@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { THEME_TOKENS } from '@mylife/shared';
-import { Badge, Button, Card } from '../../src/design-system';
+import { Badge, Button, Card, StepHeader } from '../../src/design-system';
 import { apiRequest } from '../../src/services/apiClient';
 import { useSessionStore } from '../../src/stores/sessionStore';
 
@@ -35,53 +36,111 @@ export default function OnboardingIntegrationsScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Connections & Permissions (`S015`–`S018`)</Text>
-      <Text style={styles.subtitle}>
-        External integrations activate progressively per phase — no permissions are taken silently.
-      </Text>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+      <StepHeader step={4} sectionLabel="Ecosystem Connections" />
 
-      <Card style={styles.card}>
-        <Badge label="Active in Phase 0 • S018" tone="primary" />
-        <Text style={styles.cardTitle}>Push Notifications</Text>
-        <Text style={styles.body}>
-          Required for 7:00 AM briefings, call nudges, and Pending Approval alerts.
+      <View style={styles.headerBlock}>
+        <Text style={styles.title}>Connect your ecosystem</Text>
+        <Text style={styles.subtitle}>
+          Permissions activate progressively by phase and never run silently in the background.
         </Text>
-        <Button
-          title={notifStatus === 'granted' ? 'Notifications Enabled' : 'Enable Notifications'}
-          variant={notifStatus === 'granted' ? 'secondary' : 'primary'}
-          onPress={() => void handleEnableNotifications()}
-        />
+      </View>
+
+      <Card variant="elevated" padded={false} style={styles.groupedCard}>
+        <View style={styles.rowItem}>
+          <View style={[styles.iconWell, { backgroundColor: THEME_TOKENS.colors.primarySoft }]}>
+            <Ionicons name="notifications-outline" size={20} color={THEME_TOKENS.colors.primary} />
+          </View>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>Push Notifications</Text>
+            <Text style={styles.rowSub}>
+              Delivers 7:00 AM briefings, call nudges, and Pending Approval alerts.
+            </Text>
+            <View style={styles.rowAction}>
+              <Button
+                title={notifStatus === 'granted' ? 'Notifications Enabled' : 'Enable Notifications'}
+                variant={notifStatus === 'granted' ? 'secondary' : 'primary'}
+                iconName={notifStatus === 'granted' ? 'checkmark-circle-outline' : 'notifications'}
+                onPress={() => void handleEnableNotifications()}
+                style={styles.compactBtn}
+              />
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        <View style={styles.rowItem}>
+          <View style={[styles.iconWell, { backgroundColor: THEME_TOKENS.colors.careerSoft }]}>
+            <Ionicons name="mail-outline" size={20} color={THEME_TOKENS.colors.careerAccent} />
+          </View>
+          <View style={styles.rowText}>
+            <View style={styles.titleLine}>
+              <Text style={styles.rowTitle}>Gmail & Google Calendar</Text>
+              <Badge label="Phase 3" tone="career" />
+            </View>
+            <Text style={styles.rowSub}>
+              Read-only career email triage and human-approved calendar adds activate in Phase 3.
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        <View style={styles.rowItem}>
+          <View style={[styles.iconWell, { backgroundColor: THEME_TOKENS.colors.healthSoft }]}>
+            <Ionicons name="heart-outline" size={20} color={THEME_TOKENS.colors.healthAccent} />
+          </View>
+          <View style={styles.rowText}>
+            <View style={styles.titleLine}>
+              <Text style={styles.rowTitle}>Health Connect / HealthKit</Text>
+              <Badge label="Phase 4" tone="health" />
+            </View>
+            <Text style={styles.rowSub}>
+              Sleep, steps, heart rate, and blood pressure sync activate in Phase 4.
+            </Text>
+          </View>
+        </View>
       </Card>
 
-      <Card style={styles.card}>
-        <Badge label="Activates in Phase 3 • S015 & S016" tone="career" />
-        <Text style={styles.cardTitle}>Gmail & Google Calendar</Text>
-        <Text style={styles.body}>
-          Read-only career email intelligence (`gmail.readonly`) and human-approved calendar adds
-          can be connected in Settings once Phase 3 lands.
-        </Text>
-      </Card>
-
-      <Card style={styles.card}>
-        <Badge label="Activates in Phase 4 • S017" tone="health" />
-        <Text style={styles.cardTitle}>Health Connect / Apple HealthKit</Text>
-        <Text style={styles.body}>
-          Sleep, steps, heart rate, and BP device sync activate in Phase 4 (manual logging supported
-          too).
-        </Text>
-      </Card>
-
-      <Button title="Continue to Privacy & AI" onPress={() => router.push('/(onboarding)/privacy')} />
+      <Button
+        title="Continue to Privacy & AI"
+        iconName="arrow-forward-outline"
+        onPress={() => router.push('/(onboarding)/privacy')}
+      />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 20, gap: 14 },
-  title: { fontSize: 22, fontWeight: '800', color: THEME_TOKENS.colors.inkPrimary },
+  container: { padding: 20, gap: 16, paddingBottom: 32 },
+  headerBlock: { gap: 4 },
+  title: { fontSize: 25, fontWeight: '800', color: THEME_TOKENS.colors.inkPrimary, letterSpacing: -0.4 },
   subtitle: { fontSize: 14, color: THEME_TOKENS.colors.inkSecondary, lineHeight: 20 },
-  card: { gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: THEME_TOKENS.colors.inkPrimary },
-  body: { fontSize: 13, color: THEME_TOKENS.colors.inkSecondary, lineHeight: 19 },
+  groupedCard: { overflow: 'hidden' },
+  rowItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    padding: 16,
+  },
+  iconWell: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowText: { flex: 1, gap: 4 },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  rowTitle: { fontSize: 15, fontWeight: '700', color: THEME_TOKENS.colors.inkPrimary },
+  rowSub: { fontSize: 13, color: THEME_TOKENS.colors.inkSecondary, lineHeight: 19 },
+  rowAction: { marginTop: 8, alignSelf: 'flex-start' },
+  compactBtn: { minHeight: 40, paddingHorizontal: 14 },
+  divider: { height: 1, backgroundColor: THEME_TOKENS.colors.border, marginLeft: 72 },
 });
